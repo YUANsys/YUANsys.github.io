@@ -57,7 +57,7 @@ img{ max-width:100%; }
 
 /* ---------- Hero ---------- */
 .hero{ position:relative; min-height:560px; display:flex; align-items:center; overflow:hidden; }
-.hero-bg{ position:absolute; inset:0; background:url('hero_starry_town.jpg') center 38%/cover no-repeat; }
+.hero-bg{ position:absolute; inset:0; background:url('hero_impression_harbor.jpg') center 42%/cover no-repeat; }
 .hero-mask{ position:absolute; inset:0; background:linear-gradient(100deg, rgba(16,19,45,.88) 0%, rgba(16,19,45,.62) 42%, rgba(16,19,45,.28) 75%, rgba(16,19,45,.45) 100%); }
 .hero-inner{ position:relative; z-index:1; max-width:1080px; margin:0 auto; padding:90px 24px 80px; width:100%; }
 .hero-tag{ display:inline-flex; align-items:center; gap:8px; font-size:12.5px; letter-spacing:.14em; color:#ffd98a; border:1px solid rgba(255,217,138,.4); padding:5px 14px; border-radius:99px; margin-bottom:22px; }
@@ -126,7 +126,7 @@ figure.diagram figcaption b{ color:var(--ink); }
 .chart-figure{ margin:34px 0; padding:24px 22px 14px; }
 .chart-figure figcaption{ font-size:14px; font-weight:600; color:var(--ink); margin-bottom:6px; }
 .chart-figure .cap-note{ font-size:12.5px; color:var(--muted); font-weight:400; margin-bottom:12px; display:block; }
-#chart-layers{ width:100%; min-height:380px; }
+#chart-colors{ width:100%; min-height:380px; }
 
 /* ---------- 公式条 ---------- */
 .formula{ font-family:var(--font-mono); font-size:15px; background:#171d3a; color:#dfe5ff; border-radius:12px; padding:16px 22px; margin:26px 0; text-align:center; letter-spacing:.02em; overflow-x:auto; }
@@ -155,22 +155,6 @@ figure.diagram figcaption b{ color:var(--ink); }
 .app-chips span{ font-size:13.5px; padding:8px 16px; border-radius:99px; background:var(--bg2); border:1px solid var(--rule); color:var(--ink); box-shadow:0 3px 10px rgba(58,75,192,.06); }
 .app-chips span b{ color:var(--accent); }
 
-/* ---------- 测验 ---------- */
-.quiz{ margin:30px 0; }
-.quiz-item{ padding:18px 20px; margin-bottom:14px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
-.quiz-item .q{ font-size:15px; flex:1 1 260px; }
-.quiz-item .q i{ color:var(--muted); font-style:normal; font-family:var(--font-mono); font-size:12.5px; margin-right:8px; }
-.quiz-btns{ display:flex; gap:8px; }
-.qbtn{ padding:7px 18px; border-radius:99px; border:1.5px solid var(--rule); background:var(--bg2); font-size:13.5px; cursor:pointer; font-family:var(--font-body); transition:.18s; color:var(--muted); }
-.qbtn:hover{ border-color:var(--accent); color:var(--accent); }
-.qbtn.sel-right{ background:rgba(64,150,94,.12); border-color:#43946a; color:#2c7a50; font-weight:700; }
-.qbtn.sel-wrong{ background:rgba(209,74,74,.10); border-color:#d14a4a; color:#b23333; }
-.quiz-item .fb{ font-size:13px; width:100%; margin-top:4px; display:none; }
-.quiz-item.done .fb{ display:block; }
-.fb.ok{ color:#2c7a50; } .fb.no{ color:#b23333; }
-.quiz-score{ text-align:right; font-size:14px; color:var(--muted); margin-top:6px; }
-.quiz-score b{ color:var(--accent); font-size:18px; font-family:var(--font-head); }
-
 /* ---------- 体验区 Demo ---------- */
 .demo-shell{ display:grid; grid-template-columns:360px 1fr; gap:24px; margin-top:30px; }
 .demo-panel{ padding:22px; }
@@ -193,9 +177,6 @@ figure.diagram figcaption b{ color:var(--ink); }
 .ctl label{ display:flex; justify-content:space-between; font-size:13px; color:var(--muted); margin-bottom:6px; }
 .ctl label output{ font-family:var(--font-mono); color:var(--accent-deep); }
 .ctl input[type=range]{ width:100%; accent-color:var(--accent); }
-.mode-seg{ display:flex; gap:6px; }
-.mode-seg button{ flex:1; font-size:12.5px; padding:8px 4px; border-radius:10px; border:1.5px solid var(--rule); background:var(--bg2); cursor:pointer; color:var(--muted); font-family:var(--font-body); transition:.18s; }
-.mode-seg button.on{ border-color:var(--accent); color:var(--accent); background:var(--accent-soft); font-weight:700; }
 #mixRow{ display:none; }
 .run-btn{ width:100%; justify-content:center; margin-top:6px; }
 .progress{ margin-top:16px; display:none; }

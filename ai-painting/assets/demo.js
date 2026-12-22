@@ -1,10 +1,10 @@
-// assets/demo.js — 浏览器内风格迁移引擎
-// 管线：内容/风格分离（Lab 统计 + 直方图 + Sobel）→ 颜色迁移 → Kuwahara 笔触 → 纹理颗粒 → 边缘保持 → 混合输出
+// assets/demo.js — 浏览器内颜色迁移引擎
+// 管线：Sobel 内容边缘 → 风格颜色指纹（Lab μ/σ + 直方图 + 主色板）→ L 直方图匹配 → a/b 统计迁移 → 边缘保持 → 强度混合
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
 
-  var state = { mode: 'both', running: false };
+  var state = { running: false };
   var IMG = { content: null, styleA: null, styleB: null };
 
   /* ================= 工具 ================= */
@@ -101,26 +101,26 @@
     for (var i = 0; i < 256; i++) out[i] = a[i] * (1 - r) + b[i] * r;
     return out;
   }
-  function matchLcdf(lab, n, cdfTarget) {
-    // 对每个像素：按内容 L 的累积概率，映射到目标分布的分位数
+  function matchLcdf(lab, n, cdfTarget, factor) {
+    // 亮度直方图匹配：按内容 L 的累积概率映射到目标分布的分位数，factor 控制靠拢程度
     var hist = new Array(256).fill(0), total = n / 3;
     for (var j = 0; j < n; j += 3) hist[clamp(Math.round(lab[j]), 0, 255)]++;
     var cdfC = new Array(256), acc = 0;
     for (var i = 0; i < 256; i++) { acc += hist[i]; cdfC[i] = acc / total; }
     var lut = new Array(256);
     for (i = 0; i < 256; i++) {
-      var p = cdfC[i], t = i;
-      for (var q = 0; q < 256; q++) { if (cdfTarget[q] >= p) { t = q; break; } t = 255; }
+      var p = cdfC[i], t = 255;
+      for (var q = 0; q < 256; q++) { if (cdfTarget[q] >= p) { t = q; break; } }
       lut[i] = t;
     }
     for (j = 0; j < n; j += 3) {
       var idx = clamp(Math.round(lab[j]), 0, 255);
-      lab[j] = lab[j] * 0.45 + lut[idx] * 0.55; // 保留部分内容明度，色调向风格靠拢且避免色阶断裂
+      lab[j] = lab[j] * (1 - factor) + lut[idx] * factor;
     }
   }
-  function reinhardAB(lab, n, sMean, sStd) {
-    // 仅迁移 a/b 两通道（色彩倾向）
-    var cMean = [0, 0], cStd = [0, 0], cnt = 0;
+  function reinhardAB(lab, n, sMean, sStd, factor) {
+    // a/b 通道均值方差迁移（Reinhard），factor 控制靠拢程度
+    var cMean = [0, 0], cnt = 0;
     for (var j = 0; j < n; j += 3) { cMean[0] += lab[j + 1]; cMean[1] += lab[j + 2]; cnt++; }
     cMean[0] /= cnt; cMean[1] /= cnt;
     var s2 = [0, 0];
@@ -128,32 +128,16 @@
       var da = lab[j + 1] - cMean[0], db = lab[j + 2] - cMean[1];
       s2[0] += da * da; s2[1] += db * db;
     }
-    cStd[0] = Math.sqrt(Math.max(1e-4, s2[0] / cnt));
-    cStd[1] = Math.sqrt(Math.max(1e-4, s2[1] / cnt));
+    var cStd = [Math.sqrt(Math.max(1e-4, s2[0] / cnt)), Math.sqrt(Math.max(1e-4, s2[1] / cnt))];
     for (j = 0; j < n; j += 3) {
-      lab[j + 1] = (lab[j + 1] - cMean[0]) / cStd[0] * sStd[1] + sMean[1];
-      lab[j + 2] = (lab[j + 2] - cMean[1]) / cStd[1] * sStd[2] + sMean[2];
+      var na = (lab[j + 1] - cMean[0]) / cStd[0] * sStd[1] + sMean[1];
+      var nb = (lab[j + 2] - cMean[1]) / cStd[1] * sStd[2] + sMean[2];
+      lab[j + 1] = lab[j + 1] * (1 - factor) + na * factor;
+      lab[j + 2] = lab[j + 2] * (1 - factor) + nb * factor;
     }
   }
 
-  /* ================= 高频纹理强度（风格"笔触颗粒"） ================= */
-  function styleGrainStd(lab, w, h) {
-    var n = w * h, lum = new Float32Array(n);
-    for (var p = 0; p < n; p++) lum[p] = lab[p * 3];
-    var sum = 0, sum2 = 0, cnt = 0;
-    for (var y = 1; y < h - 1; y++) {
-      for (var x = 1; x < w - 1; x++) {
-        var i = y * w + x;
-        var blur = (lum[i - w - 1] + lum[i - w] + lum[i - w + 1] + lum[i - 1] + lum[i] + lum[i + 1] + lum[i + w - 1] + lum[i + w] + lum[i + w + 1]) / 9;
-        var hf = lum[i] - blur;
-        sum += hf; sum2 += hf * hf; cnt++;
-      }
-    }
-    var mean = sum / cnt;
-    return Math.sqrt(Math.max(1e-6, sum2 / cnt - mean * mean));
-  }
-
-  /* ================= Sobel 边缘 ================= */
+  /* ================= Sobel 边缘（内容结构） ================= */
   function sobel(rgba, w, h) {
     var lum = new Float32Array(w * h);
     for (var p = 0; p < w * h; p++) lum[p] = (rgba[p * 4] * 0.299 + rgba[p * 4 + 1] * 0.587 + rgba[p * 4 + 2] * 0.114) / 255;
@@ -171,61 +155,6 @@
     return out;
   }
 
-  /* ================= Kuwahara 笔触合成 ================= */
-  function kuwahara(rgb, w, h, R) {
-    var out = new Uint8ClampedArray(rgb.length);
-    var n = w * h, lum = new Float32Array(n);
-    for (var p = 0; p < n; p++) lum[p] = (rgb[p * 4] * 0.299 + rgb[p * 4 + 1] * 0.587 + rgb[p * 4 + 2] * 0.114) / 3;
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        var bVar = 1e18, br = 0, bg = 0, bb = 0;
-        for (var q = 0; q < 4; q++) {
-          var x0 = (q & 1) ? x : x - R, y0 = (q & 2) ? y : y - R;
-          var sr = 0, sg = 0, sb = 0, sl = 0, sl2 = 0, cnt = 0;
-          for (var dy = 0; dy <= R; dy++) {
-            var yy = clamp(y0 + dy, 0, h - 1);
-            for (var dx = 0; dx <= R; dx++) {
-              var xx = clamp(x0 + dx, 0, w - 1);
-              var i = (yy * w + xx) * 4, pi = yy * w + xx;
-              sr += rgb[i]; sg += rgb[i + 1]; sb += rgb[i + 2];
-              sl += lum[pi]; sl2 += lum[pi] * lum[pi];
-              cnt++;
-            }
-          }
-          if (cnt) {
-            var mr = sr / cnt, mg = sg / cnt, mb = sb / cnt, ml = sl / cnt;
-            var v = sl2 / cnt - ml * ml;
-            if (v < bVar) { bVar = v; br = mr; bg = mg; bb = mb; }
-          }
-        }
-        var o = (y * w + x) * 4;
-        out[o] = br; out[o + 1] = bg; out[o + 2] = bb; out[o + 3] = 255;
-      }
-    }
-    return out;
-  }
-
-  /* ================= 纹理颗粒 ================= */
-  function grainField(w, h) {
-    var f = new Float32Array(w * h);
-    for (var i = 0; i < w * h; i++) f[i] = Math.random() - 0.5;
-    var g = new Float32Array(w * h);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        var s = 0, c = 0;
-        for (var dy = -1; dy <= 1; dy++) {
-          var yy = clamp(y + dy, 0, h - 1);
-          for (var dx = -1; dx <= 1; dx++) {
-            var xx = clamp(x + dx, 0, w - 1);
-            s += f[yy * w + xx]; c++;
-          }
-        }
-        g[y * w + x] = s / c;
-      }
-    }
-    return g;
-  }
-
   /* ================= UI 引用 ================= */
   var slots = {
     content: $('#slotContent'), styleA: $('#slotStyleA'), styleB: $('#slotStyleB')
@@ -234,7 +163,7 @@
   var cvResult = $('#cvResult'), cvOrig = $('#cvOrig');
   var cvEdges = $('#cvEdges'), cvPalette = $('#cvPalette');
   var compareEmpty = $('#compareEmpty'), edgesEmpty = $('#edgesEmpty'), paletteEmpty = $('#paletteEmpty');
-  var strengthIn = $('#strength'), brushIn = $('#brush'), mixRatioIn = $('#mixRatio'), mixRow = $('#mixRow');
+  var strengthIn = $('#strength'), toneIn = $('#tone'), colorIn = $('#colorT'), mixRatioIn = $('#mixRatio'), mixRow = $('#mixRow');
 
   function log(msg, cls) {
     var d = document.createElement('div');
@@ -270,7 +199,10 @@
       meta.textContent = im.naturalWidth + '×' + im.naturalHeight + ' · 已就绪';
     }).catch(function () { log('✘ 图片读取失败', ''); });
   }
-  function fillSlot(key, img, slot, thumb, meta, label) {
+  function fillSlot(key, img, label) {
+    var slot = slots[key];
+    var thumb = slot.querySelector('.thumb');
+    var meta = slot.querySelector('.meta span');
     IMG[key] = img;
     slot.classList.add('filled');
     thumb.style.backgroundImage = 'url(' + img.src + ')';
@@ -285,15 +217,19 @@
     slot.classList.remove('filled');
     thumb.style.backgroundImage = '';
     thumb.textContent = { content: '🖼️', styleA: '🎨', styleB: '✨' }[key];
-    meta.textContent = { content: '画了什么 · 保留其结构轮廓', styleA: '怎么画的 · 提供颜色与笔触', styleB: '加载后可与风格 A 按比例混合' }[key];
+    meta.textContent = { content: '画了什么 · 保留其结构轮廓', styleA: '怎么画的 · 提供颜色指纹', styleB: '加载后可与风格 A 按比例混合' }[key];
   }
 
-  /* ================= 预设示例 ================= */
+  /* ================= 预设示例（内嵌 data URI，双击打开也可用） ================= */
   var PRESETS = {
-    starry: { content: 'assets/demo_town.jpg', styleA: 'assets/demo_starry.jpg', styleB: null, mix: null, label: '示例：小镇 × 星月夜' },
-    scream: { content: 'assets/demo_town.jpg', styleA: 'assets/demo_scream.jpg', styleB: null, mix: null, label: '示例：小镇 × 呐喊' },
-    mix: { content: 'assets/demo_town.jpg', styleA: 'assets/demo_starry.jpg', styleB: 'assets/demo_scream.jpg', mix: 50, label: '示例：双风格混合' }
+    starry: { content: 'town', styleA: 'starry', styleB: null, mix: null },
+    scream: { content: 'town', styleA: 'scream', styleB: null, mix: null },
+    mix: { content: 'town', styleA: 'starry', styleB: 'scream', mix: 50 }
   };
+  function presetSrc(name) {
+    var P = window.PRESET_DATA || {};
+    return P[name] || ('assets/demo_' + name + '.jpg');
+  }
   document.querySelectorAll('.presets button').forEach(function (btn) {
     btn.addEventListener('click', function () { loadPreset(btn.getAttribute('data-preset')); });
   });
@@ -301,17 +237,11 @@
     var p = PRESETS[name];
     if (!p) return;
     var jobs = {
-      content: loadSrc(p.content).then(function (im) {
-        fillSlot('content', im, slots.content, slots.content.querySelector('.thumb'), slots.content.querySelector('.meta span'), '示例内容图');
-      }),
-      styleA: loadSrc(p.styleA).then(function (im) {
-        fillSlot('styleA', im, slots.styleA, slots.styleA.querySelector('.thumb'), slots.styleA.querySelector('.meta span'), '示例风格图 A');
-      })
+      content: loadSrc(presetSrc(p.content)).then(function (im) { fillSlot('content', im, '示例内容图'); }),
+      styleA: loadSrc(presetSrc(p.styleA)).then(function (im) { fillSlot('styleA', im, '示例风格图 A'); })
     };
     if (p.styleB) {
-      jobs.styleB = loadSrc(p.styleB).then(function (im) {
-        fillSlot('styleB', im, slots.styleB, slots.styleB.querySelector('.thumb'), slots.styleB.querySelector('.meta span'), '示例风格图 B');
-      });
+      jobs.styleB = loadSrc(presetSrc(p.styleB)).then(function (im) { fillSlot('styleB', im, '示例风格图 B'); });
     } else {
       resetSlot('styleB');
     }
@@ -328,17 +258,12 @@
     $('#mixROut').textContent = 'A ' + (100 - v) + '% : B ' + v + '%';
   }
   $('#strengthOut').textContent = strengthIn.value + '%';
-  $('#brushOut').textContent = brushIn.value;
+  $('#toneOut').textContent = toneIn.value + '%';
+  $('#colorTOut').textContent = colorIn.value + '%';
   strengthIn.addEventListener('input', function () { $('#strengthOut').textContent = strengthIn.value + '%'; });
-  brushIn.addEventListener('input', function () { $('#brushOut').textContent = brushIn.value; });
+  toneIn.addEventListener('input', function () { $('#toneOut').textContent = toneIn.value + '%'; });
+  colorIn.addEventListener('input', function () { $('#colorTOut').textContent = colorIn.value + '%'; });
   mixRatioIn.addEventListener('input', updateMixROut);
-  document.querySelectorAll('#modeSeg button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      document.querySelectorAll('#modeSeg button').forEach(function (x) { x.classList.remove('on'); });
-      b.classList.add('on');
-      state.mode = b.getAttribute('data-m');
-    });
-  });
 
   /* ================= 对比滑杆 & 下载 ================= */
   var wipe = $('#wipe');
@@ -350,7 +275,7 @@
     cvResult.toBlob(function (blob) {
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'style-transfer-result.png';
+      a.download = 'color-transfer-result.png';
       a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     }, 'image/png');
@@ -372,9 +297,9 @@
     setBar(0);
     var t0 = performance.now();
 
-    var mode = state.mode;
-    var strength = (+strengthIn.value) / 100;
-    var brushR = +brushIn.value;
+    var strength = (+strengthIn.value) / 100;   // 与原图整体混合
+    var toneF = (+toneIn.value) / 100;          // L 通道直方图匹配强度
+    var colorF = (+colorIn.value) / 100;        // a/b 通道迁移强度
     var hasB = !!IMG.styleB;
     var mixR = hasB ? (+mixRatioIn.value) / 100 : 0;
 
@@ -382,96 +307,83 @@
     var styleAC = fitCanvas(IMG.styleA, 300);
     var styleBC = hasB ? fitCanvas(IMG.styleB, 300) : null;
     var w = contentC.width, h = contentC.height, N = w * h;
+    var edgesCache = null, contentLabCache = null;
 
-    log('▸ ' + (new Date()).toLocaleTimeString() + ' 开始合成 · ' + w + '×' + h + ' px', 'run');
+    log('▸ ' + (new Date()).toLocaleTimeString() + ' 开始颜色迁移 · ' + w + '×' + h + ' px', 'run');
     log('① 读取内容图与风格图（内容 ≤560px，风格 ≤300px）');
 
     frame().then(function () {
       /* ---- 内容特征：Sobel ---- */
       var ctxC = contentC.getContext('2d');
       var srcRGB = ctxC.getImageData(0, 0, w, h).data;
-      var edges = sobel(srcRGB, w, h);
-      drawEdges(edges, w, h);
-      log('② 内容特征提取完成：Sobel 边缘图已生成（结构骨架）', 'ok');
+      edgesCache = sobel(srcRGB, w, h);
+      drawEdges(edgesCache, w, h);
+      log('② 内容特征提取完成：Sobel 边缘图已生成（结构骨架，全程保留）', 'ok');
       setBar(0.15);
       return frame();
     }).then(function () {
-      /* ---- 风格统计 ---- */
+      /* ---- 风格颜色统计 ---- */
+      var ctx = contentC.getContext('2d');
+      contentLabCache = new Float32Array(N * 3);
+      rgb2labInto(ctx.getImageData(0, 0, w, h).data, contentLabCache, N * 3);
+
       var sa = styleAC.getContext('2d').getImageData(0, 0, styleAC.width, styleAC.height);
       var sb = styleBC ? styleBC.getContext('2d').getImageData(0, 0, styleBC.width, styleBC.height) : null;
       var labA = new Float32Array(sa.width * sa.height * 3);
       rgb2labInto(sa.data, labA, labA.length);
       var stA = labStats(labA, labA.length);
       var cdfA = lumCDF(labA, labA.length);
-      var grainA = styleGrainStd(labA, sa.width, sa.height);
-      var stB = null, cdfB = null, grainB = 0;
+      var stB = null, cdfB = null;
       if (sb) {
         var labB = new Float32Array(sb.width * sb.height * 3);
         rgb2labInto(sb.data, labB, labB.length);
         stB = labStats(labB, labB.length);
         cdfB = lumCDF(labB, labB.length);
-        grainB = styleGrainStd(labB, sb.width, sb.height);
       }
-      // 混合两种风格（教材：按不同比例混合）
-      var sMean = stA.mean.slice(), sStd = stA.std.slice(), cdfT = cdfA, grain = grainA;
+      // 混合两种风格的颜色指纹（按比例加权）
+      var sMean = stA.mean.slice(), sStd = stA.std.slice(), cdfT = cdfA;
       if (sb) {
         for (var k = 0; k < 3; k++) {
           sMean[k] = stA.mean[k] * (1 - mixR) + stB.mean[k] * mixR;
           sStd[k] = stA.std[k] * (1 - mixR) + stB.std[k] * mixR;
         }
         cdfT = blendCDF(cdfA, cdfB, mixR);
-        grain = grainA * (1 - mixR) + grainB * mixR;
       }
-      drawPalette(sa.data, sb ? sb.data : null, sb ? 1 : 0, sMean, sStd, mixR);
-      log('③ 风格统计提取完成：Lab 均值/方差 + 亮度分布 + 笔触颗粒度' + (sb ? '（A:' + Math.round((1 - mixR) * 100) + '% / B:' + Math.round(mixR * 100) + '% 混合）' : ''), 'ok');
-      setBar(0.3);
-      return frame().then(function () { return { sMean: sMean, sStd: sStd, cdfT: cdfT, grain: grain, srcRGB: sa.data && null }; });
+      drawPalette(sa.data, sb ? sb.data : null, sMean, sStd, contentLabCache);
+      log('③ 风格颜色指纹提取完成：Lab μ/σ + 明度直方图 + 主色板' + (sb ? '（A:' + Math.round((1 - mixR) * 100) + '% / B:' + Math.round(mixR * 100) + '% 加权混合）' : ''), 'ok');
+      setBar(0.35);
+      return frame().then(function () { return { sMean: sMean, sStd: sStd, cdfT: cdfT }; });
     }).then(function (pk) {
-      /* ---- 颜色迁移 ---- */
-      var ctx = contentC.getContext('2d');
-      var srcRGB = ctx.getImageData(0, 0, w, h).data;
+      /* ---- L 通道直方图匹配 ---- */
       var lab = new Float32Array(N * 3);
-      rgb2labInto(srcRGB, lab, lab.length);
-      matchLcdf(lab, lab.length, pk.cdfT);
-      reinhardAB(lab, lab.length, pk.sMean, pk.sStd);
+      for (var t = 0; t < N * 3; t++) lab[t] = contentLabCache[t];
+      matchLcdf(lab, lab.length, pk.cdfT, toneF);
+      log('④ 明度直方图匹配完成（强度 ' + Math.round(toneF * 100) + '%）', 'ok');
+      setBar(0.6);
+      return frame().then(function () { pk.lab = lab; return pk; });
+    }).then(function (pk) {
+      /* ---- a/b 通道颜色迁移 ---- */
+      reinhardAB(pk.lab, pk.lab.length, pk.sMean, pk.sStd, colorF);
       var styled = new Uint8ClampedArray(N * 4);
-      lab2rgbInto(lab, styled, N * 4);
-      log('④ 颜色迁移完成：亮度直方图匹配 + a/b 通道 Reinhard 统计迁移', 'ok');
-      setBar(0.55);
-      return frame().then(function () { return { styled: styled, sMean: pk.sMean, sStd: pk.sStd, grain: pk.grain, edgesReady: true }; });
-    }).then(function (pk) {
-      /* ---- 笔触合成 ---- */
-      var styled = pk.styled;
-      if (mode !== 'color') {
-        var R = mode === 'oil' ? Math.min(8, brushR + 2) : brushR;
-        pk.styled = kuwahara(styled, w, h, R);
-        log('⑤ Kuwahara 笔触合成完成（半径 ' + R + ' px，' + (mode === 'oil' ? '油画强化' : '色彩+笔触') + '）', 'ok');
-      } else {
-        log('⑤ 跳过笔触合成（仅色彩模式）', 'ok');
-      }
+      lab2rgbInto(pk.lab, styled, N * 4);
+      log('⑤ a/b 通道颜色迁移完成（强度 ' + Math.round(colorF * 100) + '%）', 'ok');
       setBar(0.8);
-      return frame().then(function () { return pk; });
+      return frame().then(function () { pk.styled = styled; return pk; });
     }).then(function (pk) {
-      /* ---- 纹理颗粒 + 边缘保持 + 混合 ---- */
+      /* ---- 边缘保持 + 强度混合 ---- */
       var ctx = contentC.getContext('2d');
       var srcRGB = ctx.getImageData(0, 0, w, h).data;
-      var edges = sobel(srcRGB, w, h); // 复用：为边缘保持再取一次（结果一致）
-      var grain = grainField(w, h);
-      var amp = clamp(pk.grain * 0.045, 0.02, 0.16) * strength;
       var out = pk.styled;
       for (var p = 0; p < N; p++) {
         var i = p * 4;
-        var g = 1 + amp * grain[p] * 2;           // 风格颗粒调制
-        var e = 1 - 0.30 * edges[p];              // 内容边缘保持（加深轮廓）
-        var k = g * e;
-        var r = out[i] * k, gg = out[i + 1] * k, b = out[i + 2] * k;
-        // 与原图按强度混合
-        out[i] = srcRGB[i] * (1 - strength) + r * strength;
-        out[i + 1] = srcRGB[i + 1] * (1 - strength) + gg * strength;
-        out[i + 2] = srcRGB[i + 2] * (1 - strength) + b * strength;
+        var k = 1 - 0.30 * edgesCache[p];   // 内容边缘保持（轻微加深轮廓）
+        // 与原图按风格强度混合
+        out[i] = srcRGB[i] * (1 - strength) + out[i] * k * strength;
+        out[i + 1] = srcRGB[i + 1] * (1 - strength) + out[i + 1] * k * strength;
+        out[i + 2] = srcRGB[i + 2] * (1 - strength) + out[i + 2] * k * strength;
         out[i + 3] = 255;
       }
-      log('⑥ 注入风格纹理颗粒 + 内容边缘保持 + 强度混合（' + Math.round(strength * 100) + '%）', 'ok');
+      log('⑥ 内容边缘保持 + 整体强度混合（' + Math.round(strength * 100) + '%）', 'ok');
       setBar(0.95);
       return frame().then(function () {
         /* ---- 输出 ---- */
@@ -484,7 +396,7 @@
         compareEmpty.style.display = 'none';
         var dt = ((performance.now() - t0) / 1000).toFixed(2);
         setBar(1);
-        log('⑦ 合成完毕 · 耗时 ' + dt + ' s —— 拖动图片上方滑杆对比原图与结果', 'ok');
+        log('⑦ 颜色迁移完毕 · 耗时 ' + dt + ' s —— 拖动图片上方滑杆对比原图与结果', 'ok');
         state.running = false;
         runBtn.disabled = false;
       });
@@ -516,13 +428,15 @@
     }
     g.putImageData(im, 0, 0);
   }
-  function drawPalette(dataA, dataB, hasB, sMean, sStd, mixR) {
+
+  function drawPalette(dataA, dataB, sMean, sStd, contentLab) {
     cvPalette.width = 360; cvPalette.height = 220;
     paletteEmpty.style.display = 'none';
     cvPalette.style.display = 'block';
     var g = cvPalette.getContext('2d');
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, 360, 220);
+
     function topColors(data, count) {
       var buckets = {};
       var step = Math.max(4, Math.floor(data.length / 4 / 4000) * 4);
@@ -537,23 +451,66 @@
         return 'rgb(' + Math.round(b.r / b.n) + ',' + Math.round(b.g / b.n) + ',' + Math.round(b.b / b.n) + ')';
       });
     }
-    var rows = hasB ? [ { d: dataA, y: 6, tag: 'A' }, { d: dataB, y: 114, tag: 'B' } ] : [ { d: dataA, y: 60, tag: 'A' } ];
+
+    /* ---- 上半：主色板 ---- */
+    var hasB = !!dataB;
+    var rows = hasB
+      ? [{ d: dataA, y: 4, h: 28, tag: '风格A 主色' }, { d: dataB, y: 36, h: 28, tag: '风格B 主色' }]
+      : [{ d: dataA, y: 4, h: 52, tag: '风格主色' }];
     rows.forEach(function (row) {
       var cols = topColors(row.d, 4);
-      var bw = (360 - 24 - 30 - 3 * 8) / 4;
-      g.font = '11px Consolas, monospace';
+      var bw = (360 - 16 - 3 * 6) / 4;
+      g.font = '10px Consolas, monospace';
       g.fillStyle = '#5b6275';
-      g.fillText(row.tag === 'A' ? '风格A 主色' : '风格B 主色', 8, row.y + 14);
+      g.fillText(row.tag, 8, row.y + 9);
       cols.forEach(function (c, i) {
         g.fillStyle = c;
-        g.fillRect(8 + i * (bw + 8), row.y + 20, bw, 62);
+        g.fillRect(8 + i * (bw + 6), row.y + 12, bw, row.h);
         g.strokeStyle = 'rgba(0,0,0,.12)';
-        g.strokeRect(8 + i * (bw + 8) + .5, row.y + 20.5, bw, 62);
+        g.strokeRect(8 + i * (bw + 6) + .5, row.y + 12.5, bw, row.h);
       });
     });
+
+    /* ---- 下半：明度直方图对比（内容 vs 风格） ---- */
+    var bins = 16, histC = new Array(bins).fill(0), histS = new Array(bins).fill(0);
+    var nC = contentLab.length / 3;
+    for (var j = 0; j < contentLab.length; j += 3) {
+      histC[clamp(Math.floor(contentLab[j] / 256 * bins), 0, bins - 1)]++;
+    }
+    var step = Math.max(4, Math.floor(dataA.length / 4 / 8000) * 4);
+    for (var i2 = 0; i2 < dataA.length; i2 += step) {
+      var r = dataA[i2] / 255, gg = dataA[i2 + 1] / 255, b2 = dataA[i2 + 2] / 255;
+      var yv = 0.2126 * r + 0.7152 * gg + 0.0722 * b2;
+      histS[clamp(Math.floor(yv * bins), 0, bins - 1)]++;
+    }
+    var nS = histS.reduce(function (a, b) { return a + b; }, 0) || 1;
+    var px0 = 34, px1 = 354, base = 196, hMax = 62;
+    var mC = Math.max.apply(null, histC) / nC, mS = Math.max.apply(null, histS) / nS;
+    var mMax = Math.max(mC, mS, 1e-6);
+    var bw2 = (px1 - px0) / bins;
+    g.font = '9px Consolas, monospace';
+    for (var bi = 0; bi < bins; bi++) {
+      var hc = histC[bi] / nC / mMax * hMax;
+      var hs = histS[bi] / nS / mMax * hMax;
+      g.fillStyle = '#d6dbe8';
+      g.fillRect(px0 + bi * bw2 + 1, base - hc, bw2 - 2, hc);
+      g.fillStyle = 'rgba(84,104,231,.85)';
+      g.fillRect(px0 + bi * bw2 + 1, base - hs, bw2 - 2, hs);
+    }
+    g.strokeStyle = '#c9cfdd';
+    g.beginPath();
+    g.moveTo(px0, base + .5); g.lineTo(px1, base + .5);
+    g.stroke();
+    g.fillStyle = '#8a91a5';
+    g.fillText('暗', px0 - 12, base + 3);
+    g.fillText('亮', px1 + 2, base + 3);
+    g.fillStyle = '#5b6275';
+    g.fillText('■ 内容明度  ■ 风格明度', 8, 92);
+
+    /* ---- 底部：Lab 统计 ---- */
     g.fillStyle = '#5468e7';
-    g.font = '11px Consolas, monospace';
+    g.font = '10px Consolas, monospace';
     g.fillText('Lab μ=[L ' + sMean[0].toFixed(0) + ', a ' + sMean[1].toFixed(0) + ', b ' + sMean[2].toFixed(0) + ']  σ=[ ' +
-      sStd[0].toFixed(0) + ' / ' + sStd[1].toFixed(0) + ' / ' + sStd[2].toFixed(0) + ' ]', 8, 208);
+      sStd[0].toFixed(0) + ' / ' + sStd[1].toFixed(0) + ' / ' + sStd[2].toFixed(0) + ' ]', 8, 214);
   }
 })();
