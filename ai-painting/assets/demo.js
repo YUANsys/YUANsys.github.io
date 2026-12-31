@@ -97,28 +97,13 @@
     var ratio = clamp(sdT / Math.max(1e-3, sd), lo, hi);
     for (var j = ch; j < n; j += 3) lab[j] = (lab[j] - mu) * ratio + muT;
   }
-  // 盒式模糊 L 通道（积分图），用于提取"局部细节"
-  function blurL(lab, w, h) {
-    var r = Math.max(2, Math.round(Math.min(w, h) / 55));
-    var sum = new Float64Array((w + 1) * (h + 1));
-    for (var y = 1; y <= h; y++) {
-      var rowAcc = 0;
-      for (var x = 1; x <= w; x++) {
-        rowAcc += lab[((y - 1) * w + (x - 1)) * 3];
-        sum[y * (w + 1) + x] = sum[(y - 1) * (w + 1) + x] + rowAcc;
-      }
+  // 亮度偏移限幅：保证每个像素的明暗变化不超过 maxShift，避免暗部被压成黑块
+  function limitLuminanceShift(lab, n, srcLab, maxShift) {
+    for (var j = 0; j < n; j += 3) {
+      var d = lab[j] - srcLab[j];
+      if (d > maxShift) lab[j] = srcLab[j] + maxShift;
+      else if (d < -maxShift) lab[j] = srcLab[j] - maxShift;
     }
-    var out = new Float32Array(w * h);
-    for (y = 0; y < h; y++) {
-      var y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
-      for (x = 0; x < w; x++) {
-        var x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
-        var A = sum[y0 * (w + 1) + x0], B = sum[y0 * (w + 1) + (x1 + 1)];
-        var C = sum[(y1 + 1) * (w + 1) + x0], D = sum[(y1 + 1) * (w + 1) + (x1 + 1)];
-        out[y * w + x] = (D - B - C + A) / ((x1 - x0 + 1) * (y1 - y0 + 1));
-      }
-    }
-    return out;
   }
 
   // 限制单像素色度偏移总量，保护水面、阴影等大面积平坦区域
@@ -330,17 +315,17 @@
       /* ---- 风格颜色统计 ---- */
       var ctx = contentC.getContext('2d');
       contentLabCache = new Float32Array(N * 3);
-      rgb2labInto(ctx.getImageData(0, 0, w, h).data, contentLabCache, N * 3);
+      rgb2labInto(ctx.getImageData(0, 0, w, h).data, contentLabCache, N * 4);
 
       var sa = styleAC.getContext('2d').getImageData(0, 0, styleAC.width, styleAC.height);
       var sb = styleBC ? styleBC.getContext('2d').getImageData(0, 0, styleBC.width, styleBC.height) : null;
       var labA = new Float32Array(sa.width * sa.height * 3);
-      rgb2labInto(sa.data, labA, labA.length);
+      rgb2labInto(sa.data, labA, sa.width * sa.height * 4);
       var stA = labStats(labA, labA.length);
       var stB = null;
       if (sb) {
         var labB = new Float32Array(sb.width * sb.height * 3);
-        rgb2labInto(sb.data, labB, labB.length);
+        rgb2labInto(sb.data, labB, sb.width * sb.height * 4);
         stB = labStats(labB, labB.length);
       }
       // 混合两种风格的颜色指纹（按比例加权）
@@ -356,23 +341,20 @@
       setBar(0.35);
       return frame().then(function () { return { sMean: sMean, sStd: sStd, cStats: labStats(contentLabCache, contentLabCache.length) }; });
     }).then(function (pk) {
-      /* ---- L 通道：明暗均值/标准差对齐（并备份局部细节） ---- */
+      /* ---- L 通道：明暗均值/标准差对齐 ---- */
       var lab = new Float32Array(N * 3);
       for (var t = 0; t < N * 3; t++) lab[t] = contentLabCache[t];
-      var smooth = blurL(contentLabCache, w, h);
-      var detail = new Float32Array(N);
-      for (var p = 0; p < N; p++) detail[p] = contentLabCache[p * 3] - smooth[p];
       transferChannel(lab, lab.length, 0, pk.cStats, { mean: pk.sMean, std: pk.sStd }, toneF);
       log('④ 明暗对齐完成 · L 通道 μ/σ（强度 ' + Math.round(toneF * 100) + '%）', 'ok');
       setBar(0.6);
-      return frame().then(function () { pk.lab = lab; pk.detail = detail; return pk; });
+      return frame().then(function () { pk.lab = lab; return pk; });
     }).then(function (pk) {
       /* ---- a/b 通道：色彩均值/标准差对齐 ---- */
       transferChannel(pk.lab, pk.lab.length, 1, pk.cStats, { mean: pk.sMean, std: pk.sStd }, colorF);
       transferChannel(pk.lab, pk.lab.length, 2, pk.cStats, { mean: pk.sMean, std: pk.sStd }, colorF);
       limitChromaShift(pk.lab, pk.lab.length, contentLabCache, 26);
-      // 把原图的局部明暗纹理还回去：只换整体色调，保留细节，避免暗部被压成死板色块
-      for (var p = 0; p < N; p++) pk.lab[p * 3] += pk.detail[p] * 0.55;
+      // 亮度偏移限幅：任何像素相对原图的明暗变化不超过 24，确保水面、阴影不被压黑
+      limitLuminanceShift(pk.lab, pk.lab.length, contentLabCache, 24);
       clampLab(pk.lab, pk.lab.length);
       var styled = new Uint8ClampedArray(N * 4);
       lab2rgbInto(pk.lab, styled, N * 4);
