@@ -86,54 +86,59 @@
     }
     return out;
   }
-  function lumCDF(lab, n) {
-    var hist = new Array(256).fill(0);
-    for (var j = 0; j < n; j += 3) {
-      var idx = clamp(Math.round(lab[j]), 0, 255);
-      hist[idx]++;
-    }
-    var cdf = new Array(256), acc = 0, total = n / 3;
-    for (var i = 0; i < 256; i++) { acc += hist[i]; cdf[i] = acc / total; }
-    return cdf;
+  // 单通道均值/标准差对齐（Reinhard 2001 的核心操作）
+  // v' = (v - μ内容) × (σ目标 / σ内容) + μ目标，w 为"向风格靠拢"的程度
+  function transferChannel(lab, n, ch, cStats, sStats, w) {
+    var mu = cStats.mean[ch], sd = cStats.std[ch];
+    var muT = mu + (sStats.mean[ch] - mu) * w;
+    var sdT = sd + (sStats.std[ch] - sd) * w;
+    // 明度允许适度拉开，色度只做轻微扩张，避免出现大片荧光/死板色块
+    var lo = ch === 0 ? 0.88 : 0.80, hi = ch === 0 ? 1.15 : 1.05;
+    var ratio = clamp(sdT / Math.max(1e-3, sd), lo, hi);
+    for (var j = ch; j < n; j += 3) lab[j] = (lab[j] - mu) * ratio + muT;
   }
-  function blendCDF(a, b, r) {
-    var out = new Array(256);
-    for (var i = 0; i < 256; i++) out[i] = a[i] * (1 - r) + b[i] * r;
+  // 盒式模糊 L 通道（积分图），用于提取"局部细节"
+  function blurL(lab, w, h) {
+    var r = Math.max(2, Math.round(Math.min(w, h) / 55));
+    var sum = new Float64Array((w + 1) * (h + 1));
+    for (var y = 1; y <= h; y++) {
+      var rowAcc = 0;
+      for (var x = 1; x <= w; x++) {
+        rowAcc += lab[((y - 1) * w + (x - 1)) * 3];
+        sum[y * (w + 1) + x] = sum[(y - 1) * (w + 1) + x] + rowAcc;
+      }
+    }
+    var out = new Float32Array(w * h);
+    for (y = 0; y < h; y++) {
+      var y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+      for (x = 0; x < w; x++) {
+        var x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+        var A = sum[y0 * (w + 1) + x0], B = sum[y0 * (w + 1) + (x1 + 1)];
+        var C = sum[(y1 + 1) * (w + 1) + x0], D = sum[(y1 + 1) * (w + 1) + (x1 + 1)];
+        out[y * w + x] = (D - B - C + A) / ((x1 - x0 + 1) * (y1 - y0 + 1));
+      }
+    }
     return out;
   }
-  function matchLcdf(lab, n, cdfTarget, factor) {
-    // 亮度直方图匹配：按内容 L 的累积概率映射到目标分布的分位数，factor 控制靠拢程度
-    var hist = new Array(256).fill(0), total = n / 3;
-    for (var j = 0; j < n; j += 3) hist[clamp(Math.round(lab[j]), 0, 255)]++;
-    var cdfC = new Array(256), acc = 0;
-    for (var i = 0; i < 256; i++) { acc += hist[i]; cdfC[i] = acc / total; }
-    var lut = new Array(256);
-    for (i = 0; i < 256; i++) {
-      var p = cdfC[i], t = 255;
-      for (var q = 0; q < 256; q++) { if (cdfTarget[q] >= p) { t = q; break; } }
-      lut[i] = t;
-    }
-    for (j = 0; j < n; j += 3) {
-      var idx = clamp(Math.round(lab[j]), 0, 255);
-      lab[j] = lab[j] * (1 - factor) + lut[idx] * factor;
+
+  // 限制单像素色度偏移总量，保护水面、阴影等大面积平坦区域
+  function limitChromaShift(lab, n, srcLab, maxShift) {
+    for (var j = 0; j < n; j += 3) {
+      var da = lab[j + 1] - srcLab[j + 1], db = lab[j + 2] - srcLab[j + 2];
+      var d = Math.sqrt(da * da + db * db);
+      if (d > maxShift) {
+        var f = maxShift / d;
+        lab[j + 1] = srcLab[j + 1] + da * f;
+        lab[j + 2] = srcLab[j + 2] + db * f;
+      }
     }
   }
-  function reinhardAB(lab, n, sMean, sStd, factor) {
-    // a/b 通道均值方差迁移（Reinhard），factor 控制靠拢程度
-    var cMean = [0, 0], cnt = 0;
-    for (var j = 0; j < n; j += 3) { cMean[0] += lab[j + 1]; cMean[1] += lab[j + 2]; cnt++; }
-    cMean[0] /= cnt; cMean[1] /= cnt;
-    var s2 = [0, 0];
-    for (j = 0; j < n; j += 3) {
-      var da = lab[j + 1] - cMean[0], db = lab[j + 2] - cMean[1];
-      s2[0] += da * da; s2[1] += db * db;
-    }
-    var cStd = [Math.sqrt(Math.max(1e-4, s2[0] / cnt)), Math.sqrt(Math.max(1e-4, s2[1] / cnt))];
-    for (j = 0; j < n; j += 3) {
-      var na = (lab[j + 1] - cMean[0]) / cStd[0] * sStd[1] + sMean[1];
-      var nb = (lab[j + 2] - cMean[1]) / cStd[1] * sStd[2] + sMean[2];
-      lab[j + 1] = lab[j + 1] * (1 - factor) + na * factor;
-      lab[j + 2] = lab[j + 2] * (1 - factor) + nb * factor;
+  // L 限制在 4–100（暗部留一点底，避免压成死黑），a/b 用 tanh 软限幅，避免溢出产生荧光色
+  function clampLab(lab, n) {
+    for (var j = 0; j < n; j += 3) {
+      lab[j] = clamp(lab[j], 4, 100);
+      lab[j + 1] = 92 * Math.tanh(lab[j + 1] / 92);
+      lab[j + 2] = 92 * Math.tanh(lab[j + 2] / 92);
     }
   }
 
@@ -332,41 +337,46 @@
       var labA = new Float32Array(sa.width * sa.height * 3);
       rgb2labInto(sa.data, labA, labA.length);
       var stA = labStats(labA, labA.length);
-      var cdfA = lumCDF(labA, labA.length);
-      var stB = null, cdfB = null;
+      var stB = null;
       if (sb) {
         var labB = new Float32Array(sb.width * sb.height * 3);
         rgb2labInto(sb.data, labB, labB.length);
         stB = labStats(labB, labB.length);
-        cdfB = lumCDF(labB, labB.length);
       }
       // 混合两种风格的颜色指纹（按比例加权）
-      var sMean = stA.mean.slice(), sStd = stA.std.slice(), cdfT = cdfA;
+      var sMean = stA.mean.slice(), sStd = stA.std.slice();
       if (sb) {
         for (var k = 0; k < 3; k++) {
           sMean[k] = stA.mean[k] * (1 - mixR) + stB.mean[k] * mixR;
           sStd[k] = stA.std[k] * (1 - mixR) + stB.std[k] * mixR;
         }
-        cdfT = blendCDF(cdfA, cdfB, mixR);
       }
       drawPalette(sa.data, sb ? sb.data : null, sMean, sStd, contentLabCache);
       log('③ 风格颜色指纹提取完成：Lab μ/σ + 明度直方图 + 主色板' + (sb ? '（A:' + Math.round((1 - mixR) * 100) + '% / B:' + Math.round(mixR * 100) + '% 加权混合）' : ''), 'ok');
       setBar(0.35);
-      return frame().then(function () { return { sMean: sMean, sStd: sStd, cdfT: cdfT }; });
+      return frame().then(function () { return { sMean: sMean, sStd: sStd, cStats: labStats(contentLabCache, contentLabCache.length) }; });
     }).then(function (pk) {
-      /* ---- L 通道直方图匹配 ---- */
+      /* ---- L 通道：明暗均值/标准差对齐（并备份局部细节） ---- */
       var lab = new Float32Array(N * 3);
       for (var t = 0; t < N * 3; t++) lab[t] = contentLabCache[t];
-      matchLcdf(lab, lab.length, pk.cdfT, toneF);
-      log('④ 明度直方图匹配完成（强度 ' + Math.round(toneF * 100) + '%）', 'ok');
+      var smooth = blurL(contentLabCache, w, h);
+      var detail = new Float32Array(N);
+      for (var p = 0; p < N; p++) detail[p] = contentLabCache[p * 3] - smooth[p];
+      transferChannel(lab, lab.length, 0, pk.cStats, { mean: pk.sMean, std: pk.sStd }, toneF);
+      log('④ 明暗对齐完成 · L 通道 μ/σ（强度 ' + Math.round(toneF * 100) + '%）', 'ok');
       setBar(0.6);
-      return frame().then(function () { pk.lab = lab; return pk; });
+      return frame().then(function () { pk.lab = lab; pk.detail = detail; return pk; });
     }).then(function (pk) {
-      /* ---- a/b 通道颜色迁移 ---- */
-      reinhardAB(pk.lab, pk.lab.length, pk.sMean, pk.sStd, colorF);
+      /* ---- a/b 通道：色彩均值/标准差对齐 ---- */
+      transferChannel(pk.lab, pk.lab.length, 1, pk.cStats, { mean: pk.sMean, std: pk.sStd }, colorF);
+      transferChannel(pk.lab, pk.lab.length, 2, pk.cStats, { mean: pk.sMean, std: pk.sStd }, colorF);
+      limitChromaShift(pk.lab, pk.lab.length, contentLabCache, 26);
+      // 把原图的局部明暗纹理还回去：只换整体色调，保留细节，避免暗部被压成死板色块
+      for (var p = 0; p < N; p++) pk.lab[p * 3] += pk.detail[p] * 0.55;
+      clampLab(pk.lab, pk.lab.length);
       var styled = new Uint8ClampedArray(N * 4);
       lab2rgbInto(pk.lab, styled, N * 4);
-      log('⑤ a/b 通道颜色迁移完成（强度 ' + Math.round(colorF * 100) + '%）', 'ok');
+      log('⑤ 色彩对齐完成 · a/b 通道 μ/σ（强度 ' + Math.round(colorF * 100) + '%）', 'ok');
       setBar(0.8);
       return frame().then(function () { pk.styled = styled; return pk; });
     }).then(function (pk) {
@@ -376,8 +386,7 @@
       var out = pk.styled;
       for (var p = 0; p < N; p++) {
         var i = p * 4;
-        var k = 1 - 0.30 * edgesCache[p];   // 内容边缘保持（轻微加深轮廓）
-        // 与原图按风格强度混合
+        var k = 1 - 0.10 * edgesCache[p];   // 内容边缘轻微加深，保住轮廓
         out[i] = srcRGB[i] * (1 - strength) + out[i] * k * strength;
         out[i + 1] = srcRGB[i + 1] * (1 - strength) + out[i + 1] * k * strength;
         out[i + 2] = srcRGB[i + 2] * (1 - strength) + out[i + 2] * k * strength;
