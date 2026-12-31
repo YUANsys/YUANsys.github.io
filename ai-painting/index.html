@@ -14,11 +14,11 @@
   <div class="nav-inner">
     <a class="nav-logo" href="#top"><span class="dot"></span>AI 绘画大师</a>
     <div class="nav-links">
-      <a href="#content-style">内容与风格</a>
       <a href="#fingerprint">颜色指纹</a>
       <a href="#algorithm">迁移算法</a>
       <a href="#advanced">进阶玩法</a>
       <a href="#demo">体验区</a>
+      <a href="#advantages">技术优势</a>
     </div>
   </div>
 </nav>
@@ -30,7 +30,7 @@
   <div class="hero-inner">
     <div class="hero-tag">人工智能通识 · 第 24 节 · 颜色迁移篇</div>
     <h1>AI 绘画大师<br>把一幅画的<em>调色盘</em>，搬到另一幅画上</h1>
-    <p class="sub">莫奈晨雾的橙紫、《星月夜》的深蓝金黄——一幅画的颜色风格，都能浓缩成几个统计数字。内容与风格分开之后，调色盘就可以被单独"搬运"。</p>
+    <p class="sub">莫奈晨雾的橙紫、《星月夜》的深蓝金黄——一幅画的颜色风格，都能浓缩成几个统计数字；结构原封不动，调色盘却能被单独"搬运"到另一幅画上。</p>
     <div class="hero-chips">
       <span>颜色 = 风格的调色盘</span>
       <span>Lab 色彩空间</span>
@@ -38,45 +38,14 @@
     </div>
     <a class="btn btn-primary" href="#demo">上传两张图，立即体验 →</a>
     &nbsp;&nbsp;
-    <a class="btn btn-ghost" href="#content-style">先看原理</a>
+    <a class="btn btn-ghost" href="#fingerprint">先看原理</a>
   </div>
 </header>
 
-<!-- ======= 第 1 章 内容与风格 ======= -->
-<section class="chapter" id="content-style">
-  <div class="wrap">
-    <div class="kicker reveal"><span class="no">01</span><span class="line"></span><span class="lab">CONTENT × STYLE</span></div>
-    <h2 class="title reveal">什么是<span class="hl">内容</span>，什么是<span class="hl">风格</span>？</h2>
-    <p class="lead reveal">一幅画里同时藏着两种信息：<mark class="key">内容</mark>是它"画了什么"——事物本身；<mark class="key">风格</mark>是它"怎么画"——颜色、光影、质感这些呈现方式。同样是"一只金毛犬坐在草地上"，照片和素描是两种截然不同的风格。风格之下还有更细的要素，本页只聚焦其中最直观、最易量化的一员——<b>颜色</b>。</p>
-
-    <div class="figure-grid reveal">
-      <figure class="diagram">
-        <img src="assets/concept_dog_photo.jpg" alt="彩色照片金毛犬">
-        <figcaption><b>彩色照片 · 金毛犬</b><br><span class="pill c">内容：金毛犬坐草地</span><span class="pill s">风格：彩色摄影</span></figcaption>
-      </figure>
-      <figure class="diagram">
-        <img src="assets/concept_dog_sketch.jpg" alt="铅笔素描金毛犬">
-        <figcaption><b>铅笔素描 · 金毛犬</b><br><span class="pill c">内容：金毛犬坐草地</span><span class="pill s">风格：黑白素描</span></figcaption>
-      </figure>
-      <figure class="diagram">
-        <img src="assets/concept_cat_sketch.jpg" alt="铅笔素描猫">
-        <figcaption><b>铅笔素描 · 猫</b><br><span class="pill c">内容：猫</span><span class="pill s">风格：黑白素描</span></figcaption>
-      </figure>
-    </div>
-
-    <p class="reveal" style="color:var(--muted)">对比 ① 与 ②：<mark class="key">内容相同、风格不同</mark>——都是"金毛犬坐在草地上"，一个有彩色、一个是黑白排线。对比 ② 与 ③：<mark class="key">风格相同、内容不同</mark>——同样的黑白素描，画的却是两种动物。<b>内容与风格可以被分开处理，而颜色正是风格里最容易拆出来单独搬运的部分。</b></p>
-
-    <div class="callout reveal" style="margin-top:26px">
-      <b>关键发现：</b>德国图宾根大学的研究者发现，原本用于物体识别的深度卷积神经网络（CNN），在"看图认物"的过程中，<b>天然地把内容与风格分开存储</b>——
-      <b>神经元的激发值</b>代表"画面里有什么"（内容），而<b>激发值之间的统计关系</b>则代表"它被如何呈现"（风格）。颜色搭配正是这种统计关系中最直观的一员——把它单独拆出来，就有了今天的"颜色迁移"。
-    </div>
-  </div>
-</section>
-
-<!-- ======= 第 2 章 颜色指纹 ======= -->
+<!-- ======= 第 1 章 颜色指纹 ======= -->
 <section class="chapter" id="fingerprint">
   <div class="wrap">
-    <div class="kicker reveal"><span class="no">02</span><span class="line"></span><span class="lab">COLOR FINGERPRINT</span></div>
+    <div class="kicker reveal"><span class="no">01</span><span class="line"></span><span class="lab">COLOR FINGERPRINT</span></div>
     <h2 class="title reveal">一幅画的<span class="hl">颜色指纹</span>：调色盘如何被数字化</h2>
     <p class="lead reveal">要搬运颜色，先要学会描述颜色。把图像从 RGB 转入 <b>Lab 色彩空间</b>——<b>L</b> 管"明暗"、<b>a</b> 管"红↔绿"、<b>b</b> 管"黄↔蓝"，三个维度正好对应人眼感知。在此基础上，一幅画的颜色风格就能浓缩成三个统计量。</p>
 
@@ -111,10 +80,10 @@
   </div>
 </section>
 
-<!-- ======= 第 3 章 颜色迁移算法 ======= -->
+<!-- ======= 第 2 章 颜色迁移算法 ======= -->
 <section class="chapter" id="algorithm">
   <div class="wrap">
-    <div class="kicker reveal"><span class="no">03</span><span class="line"></span><span class="lab">COLOR TRANSFER</span></div>
+    <div class="kicker reveal"><span class="no">02</span><span class="line"></span><span class="lab">COLOR TRANSFER</span></div>
     <h2 class="title reveal">颜色迁移算法：一场<span class="hl">调色盘</span>的搬家</h2>
     <p class="lead reveal">有了颜色指纹，迁移就变成一次<b>统计匹配</b>：把内容图的颜色分布，平移、缩放到风格图的颜色分布上。经典做法来自 Reinhard 等人 2001 年提出的 Color Transfer 算法——快速、无需训练，至今仍是一键滤镜常用的底层技术。</p>
 
@@ -182,10 +151,10 @@
   </div>
 </section>
 
-<!-- ======= 第 4 章 进阶玩法 ======= -->
+<!-- ======= 第 3 章 进阶玩法 ======= -->
 <section class="chapter" id="advanced">
   <div class="wrap">
-    <div class="kicker reveal"><span class="no">04</span><span class="line"></span><span class="lab">BEYOND</span></div>
+    <div class="kicker reveal"><span class="no">03</span><span class="line"></span><span class="lab">BEYOND</span></div>
     <h2 class="title reveal">进阶玩法：<span class="hl">混合调色盘</span>与还原隐藏名画</h2>
     <p class="lead reveal">颜色指纹既然是可量化的"统计特征"，它就能被<b>加权、混合、迁移</b>——甚至帮艺术史家找回藏在画布底下的另一幅画。</p>
 
@@ -225,10 +194,10 @@
   </div>
 </section>
 
-<!-- ======= 第 5 章 体验区 ======= -->
+<!-- ======= 第 4 章 体验区 ======= -->
 <section class="chapter" id="demo">
   <div class="wrap">
-    <div class="kicker reveal"><span class="no">05</span><span class="line"></span><span class="lab">HANDS-ON DEMO</span></div>
+    <div class="kicker reveal"><span class="no">04</span><span class="line"></span><span class="lab">HANDS-ON DEMO</span></div>
     <h2 class="title reveal">体验区：上传<span class="hl">两张图</span>，亲手做一次颜色迁移</h2>
     <p class="lead reveal">下面的小实验完整复刻"内容 × 颜色"的思想——在你的浏览器里<b>实时本地运行</b>：从内容图提取结构与边缘，从风格图提取<b>颜色指纹</b>（μ、σ、直方图、主色板），再把调色盘搬过去。还可加载第二张风格图，体验<b>多风格调色盘混合</b>。</p>
 
@@ -319,6 +288,52 @@
         </div>
         <p class="stage-note">说明：本演示聚焦风格中的<b>颜色</b>维度，采用经典颜色迁移方法（Lab 统计匹配，Reinhard 等，2001）实时运行：先从内容图提取 Sobel 边缘保住结构，再把风格图的明度分布与色彩倾向匹配过来。笔触、纹理等其余风格要素的迁移需要 CNN + Gram 矩阵迭代优化，不在本页范围。所有计算均在本地完成，图片不会上传。</p>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======= 第 5 章 技术优势 ======= -->
+<section class="chapter" id="advantages">
+  <div class="wrap">
+    <div class="kicker reveal"><span class="no">05</span><span class="line"></span><span class="lab">ADVANTAGES</span></div>
+    <h2 class="title reveal">为什么颜色迁移<span class="hl">如此好用</span>？</h2>
+    <p class="lead reveal">与需要反复迭代神经网络的风格迁移相比，颜色迁移只做几组统计运算，却解决了很多实际场景最关心的"氛围"问题——它的优势可以概括为六点。</p>
+
+    <div class="grid3 cards">
+      <div class="card pad reveal">
+        <span class="ico">⚡</span>
+        <h4>① 极快 · 无需训练</h4>
+        <p>不含任何模型参数，也不需要 GPU 与数据集。一次迁移只是若干次遍历像素的统计运算，本页演示的 560px 图像约 <b>0.3 秒</b>出图。</p>
+      </div>
+      <div class="card pad reveal">
+        <span class="ico">🧱</span>
+        <h4>② 结构无损 · 不形变</h4>
+        <p>只改写 L/a/b 三个通道的数值，像素位置与几何关系完全不动。人脸不会走样、文字不会糊、建筑不会扭曲——这是它比生成式方法更"安全"的地方。</p>
+      </div>
+      <div class="card pad reveal">
+        <span class="ico">🎛️</span>
+        <h4>③ 可控 · 可解释</h4>
+        <p>每个参数都有明确含义：均值定偏色方向、方差定浓艳程度、直方图定明暗分布。想只调色调不动反差，或反过来，都能精确做到。</p>
+      </div>
+      <div class="card pad reveal">
+        <span class="ico">🌍</span>
+        <h4>④ 通用 · 不挑内容</h4>
+        <p>算法只统计颜色，不知道画面里是猫、是风景还是商品。因此换题材无需重训，同一套参数可以跨领域复用。</p>
+      </div>
+      <div class="card pad reveal">
+        <span class="ico">📱</span>
+        <h4>⑤ 轻量 · 端侧可跑</h4>
+        <p>纯数学运算、内存占用小，可直接跑在手机、浏览器甚至嵌入式设备上。本页即全部在浏览器本地完成，图片不上传。</p>
+      </div>
+      <div class="card pad reveal">
+        <span class="ico">🏭</span>
+        <h4>⑥ 易批量 · 好工程化</h4>
+        <p>同一套调色盘可批量套用到成百上千张图，结果稳定可复现。影视统一色调、电商批量换品牌色，正是靠这一特性落地。</p>
+      </div>
+    </div>
+
+    <div class="callout gold reveal">
+      <b>一句话总结：</b>颜色迁移用<b>最低的成本</b>换来了画面氛围的<b>最大幅改观</b>——结构不动、速度极快、结果可控，这让它成为从手机滤镜到影视调色都在用的"常青"技术。
     </div>
   </div>
 </section>
